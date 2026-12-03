@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { Eye, Search, Loader2, Users, Calendar, MailPlus } from "lucide-react";
+import { Eye, Search, Loader2, Users, Calendar, MailPlus, Download } from "lucide-react";
 import { usersApi } from "../../api/users.api.js";
 import { getErrorMessage } from "../../api/axiosClient.js";
 import { useToast } from "../../context/ToastContext.jsx";
@@ -27,6 +27,36 @@ export default function UsersListPage() {
   const [welcome, setWelcome] = useState(null); // { pending, bulk: { running, total, sent, failed } }
   const [confirmBulk, setConfirmBulk] = useState(false);
   const toast = useToast();
+  const [exporting, setExporting] = useState(false);
+
+  // Every active customer's email, one per line (the format Play Console's
+  // tester list upload accepts). Pages through the normal users list.
+  const downloadEmails = async () => {
+    setExporting(true);
+    try {
+      const emails = new Set();
+      for (let p = 1, pages = 1; p <= pages; p++) {
+        const res = await usersApi.list({ page: p, limit: 100, isActive: true });
+        pages = res.data.meta?.totalPages || 1;
+        for (const u of res.data.data || []) {
+          const email = String(u.email || "").trim().toLowerCase();
+          if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) emails.add(email);
+        }
+      }
+      const blob = new Blob([[...emails].join("\n") + "\n"], { type: "text/csv" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `customer-emails-${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      toast.success(`Downloaded ${emails.size} customer emails.`);
+    } catch (err) {
+      toast.error(getErrorMessage(err));
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const loadWelcome = async () => {
     try {
@@ -103,9 +133,21 @@ export default function UsersListPage() {
     <div className="font-body text-ink max-w-6xl mx-auto space-y-7">
       <Seo title="Users" description="Manage customer accounts." />
 
-      <PageHeader 
-        title={<span>Users</span>} 
-        description="Customer accounts registered on the storefront." 
+      <PageHeader
+        title={<span>Users</span>}
+        description="Customer accounts registered on the storefront."
+        actions={
+          <button
+            type="button"
+            onClick={downloadEmails}
+            disabled={exporting}
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-ink bg-white border border-line hover:bg-panel rounded-xl transition-all cursor-pointer disabled:opacity-50"
+            title="One email per line: upload it in Play Console → Testing → Closed testing → Testers"
+          >
+            {exporting ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
+            {exporting ? "Preparing…" : "Download emails (CSV)"}
+          </button>
+        }
       />
 
       {/* Welcome emails — each customer is welcomed only once */}
