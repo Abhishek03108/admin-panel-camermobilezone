@@ -26,6 +26,7 @@ import UsersListPage from "./pages/users/UsersListPage.jsx";
 import UserDetailPage from "./pages/users/UserDetailPage.jsx";
 
 import ContactMessagesPage from "./pages/contact/ContactMessagesPage.jsx";
+import AppFeedbackPage from "./pages/feedback/AppFeedbackPage.jsx";
 import NewsletterPage from "./pages/newsletter/NewsletterPage.jsx";
 import ContentPage from "./pages/content/ContentPage.jsx";
 import MediaLibraryPage from "./pages/media/MediaLibraryPage.jsx";
@@ -85,6 +86,7 @@ export default function App() {
         <Route path="users/:id" element={<UserDetailPage />} />
 
         <Route path="contact-messages" element={<ContactMessagesPage />} />
+        <Route path="app-feedback" element={<AppFeedbackPage />} />
         <Route path="newsletter" element={<NewsletterPage />} />
         <Route path="content" element={<ContentPage />} />
         <Route path="media" element={<MediaLibraryPage />} />

@@ -10,6 +10,7 @@ import {
   TrendingUp,
   Users,
   MessageSquare,
+  MessageSquareHeart,
   Mail,
   FileText,
   Settings,
@@ -66,6 +67,7 @@ const NAV_SECTIONS = [
     title: "Engagement",
     items: [
       { to: "/contact-messages", label: "Contact Messages", icon: MessageSquare },
+      { to: "/app-feedback", label: "App Feedback", icon: MessageSquareHeart },
       { to: "/newsletter", label: "Newsletter", icon: Mail },
       { to: "/notifications", label: "App Notifications", icon: Bell },
       { to: "/app-control", label: "App Control", icon: Power },
