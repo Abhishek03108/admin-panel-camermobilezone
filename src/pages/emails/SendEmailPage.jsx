@@ -28,7 +28,7 @@ const AUDIENCE_LABELS = {
   none: "Only chosen people",
 };
 
-const EMPTY_FORM = { subject: "", message: "", ctaLabel: "", ctaUrl: "", imageUrl: "" };
+const EMPTY_FORM = { subject: "", message: "", ctaLabel: "", ctaUrl: "", imageUrl: "", imageLink: "" };
 
 function parseEmails(text) {
   return [...new Set(text.split(/[\s,;]+/).map((e) => e.trim().toLowerCase()).filter(Boolean))];
@@ -74,6 +74,7 @@ export default function SendEmailPage() {
     respectOptOut,
     ctaLabel: showButton ? form.ctaLabel : "",
     ctaUrl: showButton ? form.ctaUrl : "",
+    imageLink: form.imageUrl ? form.imageLink.trim() : "",
   });
 
   const loadHistory = async (page = historyPage, { quiet = false } = {}) => {
@@ -126,6 +127,9 @@ export default function SendEmailPage() {
   const validate = () => {
     if (!form.subject.trim()) return "Please enter a subject.";
     if (!form.message.trim()) return "Please write a message.";
+    if (form.imageUrl && form.imageLink.trim() && !/^https?:\/\//i.test(form.imageLink.trim())) {
+      return "The image link must be a full link starting with https://";
+    }
     if (showButton && (!form.ctaLabel.trim() || !/^https?:\/\//i.test(form.ctaUrl.trim()))) {
       return "Please fill in the button text and a full link starting with https://";
     }
@@ -253,6 +257,24 @@ export default function SendEmailPage() {
             value={form.imageUrl}
             onUploaded={(file) => setForm((f) => ({ ...f, imageUrl: file?.url || "" }))}
           />
+          {form.imageUrl && (
+            <Field label="Image link (optional) — where a click on the image goes">
+              <Input
+                value={form.imageLink}
+                onChange={set("imageLink")}
+                placeholder={
+                  showButton && form.ctaUrl ? `Empty = same as the button (${form.ctaUrl})` : "https://www.cameramobilezone.com/products"
+                }
+              />
+              <p className="mt-1 text-xs text-muted">
+                {form.imageLink.trim()
+                  ? "The whole image is clickable."
+                  : showButton && form.ctaUrl
+                    ? "Left empty, the image opens the button's link."
+                    : "Left empty, the image isn't clickable."}
+              </p>
+            </Field>
+          )}
 
           <Checkbox label="Add a button (e.g. Shop now)" checked={showButton} onChange={(e) => setShowButton(e.target.checked)} />
           {showButton && (
@@ -489,6 +511,11 @@ function CampaignDetail({ campaign, onClose }) {
         {campaign.ctaLabel && (
           <p className="text-muted">
             Button: <span className="text-ink">{campaign.ctaLabel}</span> → {campaign.ctaUrl}
+          </p>
+        )}
+        {campaign.imageUrl && (campaign.imageLink || campaign.ctaUrl) && (
+          <p className="text-muted">
+            Image link: <span className="text-ink break-all">{campaign.imageLink || campaign.ctaUrl}</span>
           </p>
         )}
         {campaign.failedEmails?.length > 0 && (
