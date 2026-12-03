@@ -16,18 +16,20 @@ export const faqsApi = {
 
 export const heroBannersApi = {
   list: () => apiClient.get("/content/hero-banners"),
-  create: (file, isActive = true) => {
+  create: (file, isActive = true, link = "") => {
     const form = new FormData();
     form.append("image", file);
     form.append("isActive", String(isActive));
+    if (link) form.append("link", link);
     return apiClient.post("/content/hero-banners", form, {
       headers: { "Content-Type": "multipart/form-data" },
     });
   },
-  update: (id, { file, isActive }) => {
+  update: (id, { file, isActive, link }) => {
     const form = new FormData();
     if (file) form.append("image", file);
     if (isActive !== undefined) form.append("isActive", String(isActive));
+    if (link !== undefined) form.append("link", link);
     return apiClient.patch(`/content/hero-banners/${id}`, form, {
       headers: { "Content-Type": "multipart/form-data" },
     });

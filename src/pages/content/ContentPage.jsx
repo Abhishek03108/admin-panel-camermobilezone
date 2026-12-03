@@ -535,6 +535,7 @@ function HeroBannersTab() {
   const [isLoading, setIsLoading] = useState(true);
   const [isUploading, setIsUploading] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [newLink, setNewLink] = useState("");
   const toast = useToast();
 
   const load = async () => {
@@ -561,7 +562,8 @@ function HeroBannersTab() {
     if (!file) return;
     setIsUploading(true);
     try {
-      await heroBannersApi.create(file, true);
+      await heroBannersApi.create(file, true, newLink.trim());
+      setNewLink("");
       toast.success("Hero banner uploaded successfully.");
       load();
     } catch (err) {
@@ -592,6 +594,10 @@ function HeroBannersTab() {
 
   return (
     <div className="space-y-6">
+      <Field label="Link for the next banner (optional)" hint="Where a click on the banner goes: a page on this site like /app-feedback or /products, or a full https:// link.">
+        <Input value={newLink} onChange={(e) => setNewLink(e.target.value)} placeholder="/app-feedback" />
+      </Field>
+
       {/* Upload Drag Drop Area */}
       <label className="flex flex-col items-center justify-center gap-3 py-8 px-6 rounded-2xl border-2 border-dashed border-line bg-panel/30 hover:bg-panel/60 hover:border-accent/50 transition-all cursor-pointer text-center group">
         {isUploading ? (
@@ -637,6 +643,7 @@ function HeroBannersTab() {
                 <img src={b.imageUrl} alt="Hero Banner" className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105" />
               </div>
 
+              <HeroLinkEditor banner={b} onSaved={load} />
               <div className="p-4 flex items-center justify-between border-t border-line bg-panel/20">
                 <button 
                   onClick={() => toggleActive(b)}
@@ -935,3 +942,44 @@ function AppBannerModal({ banner, onClose, onSave }) {
   );
 }
 
+
+
+/** Inline editor for a hero banner's click-through link. */
+function HeroLinkEditor({ banner, onSaved }) {
+  const [link, setLink] = useState(banner.link || "");
+  const [saving, setSaving] = useState(false);
+  const toast = useToast();
+  const changed = link.trim() !== (banner.link || "");
+  const save = async () => {
+    setSaving(true);
+    try {
+      await heroBannersApi.update(banner.id, { link: link.trim() });
+      toast.success(link.trim() ? "Banner link saved." : "Banner link removed.");
+      onSaved();
+    } catch (err) {
+      toast.error(getErrorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <div className="px-4 pt-3 flex items-center gap-2">
+      <input
+        value={link}
+        onChange={(e) => setLink(e.target.value)}
+        placeholder="No link: add /page or https://…"
+        className="flex-1 min-w-0 text-xs font-mono bg-panel/40 border border-line rounded-lg px-2.5 py-1.5 focus:border-accent outline-none"
+      />
+      {changed && (
+        <button
+          type="button"
+          onClick={save}
+          disabled={saving}
+          className="px-2.5 py-1.5 text-xs font-semibold text-white bg-ink rounded-lg cursor-pointer disabled:opacity-50"
+        >
+          {saving ? "…" : "Save"}
+        </button>
+      )}
+    </div>
+  );
+}
