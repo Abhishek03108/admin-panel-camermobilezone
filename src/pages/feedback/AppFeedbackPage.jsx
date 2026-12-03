@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Star, Search, MessageSquareHeart, Inbox, ThumbsUp, ThumbsDown, Smartphone, Mail, ExternalLink, Check } from "lucide-react";
+import { Star, Search, MessageSquareHeart, Inbox, ThumbsUp, ThumbsDown, Smartphone, Mail, ExternalLink, Check, Download, Copy } from "lucide-react";
 import { appFeedbackApi } from "../../api/appFeedback.api.js";
 import { getErrorMessage } from "../../api/axiosClient.js";
 import { useToast } from "../../context/ToastContext.jsx";
@@ -58,8 +58,16 @@ function FeedbackCard({ item, onSaved }) {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <Stars value={item.rating} size={16} />
-            <span className="text-xs font-semibold text-ink">{item.category}</span>
+            {item.kind === "download_issue" ? (
+              <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-ink">
+                <Download size={15} className="text-[#EA6A0A]" /> {item.issueType}
+              </span>
+            ) : (
+              <>
+                <Stars value={item.rating} size={16} />
+                <span className="text-xs font-semibold text-ink">{item.category}</span>
+              </>
+            )}
             <Badge tone={STATUS_TONE[item.status] || "neutral"}>{item.status}</Badge>
             {item.wouldRecommend === true && (
               <span className="inline-flex items-center gap-1 text-xs text-emerald-700"><ThumbsUp size={12} /> Would recommend</span>
@@ -95,7 +103,18 @@ function FeedbackCard({ item, onSaved }) {
         <a href={`mailto:${item.email}?subject=${encodeURIComponent("Your Camera Mobile Zone app feedback")}`} className="inline-flex items-center gap-1 hover:text-[#EA6A0A]">
           <Mail size={12} /> {item.email}
         </a>
+        {item.playEmail && (
+          <button
+            type="button"
+            onClick={() => navigator.clipboard?.writeText(item.playEmail)}
+            title="Copy, then add it to the Play Console tester list"
+            className="inline-flex items-center gap-1 font-semibold text-ink cursor-pointer hover:text-[#EA6A0A]"
+          >
+            <Copy size={12} /> Play account: {item.playEmail}
+          </button>
+        )}
         {item.deviceModel && <span className="inline-flex items-center gap-1"><Smartphone size={12} /> {item.deviceModel}</span>}
+        {item.androidVersion && <span>Android {item.androidVersion}</span>}
         {item.appVersion && <span>App {item.appVersion}</span>}
       </div>
 
@@ -128,6 +147,7 @@ export default function AppFeedbackPage() {
   const [rows, setRows] = useState([]);
   const [meta, setMeta] = useState(null);
   const [page, setPage] = useState(1);
+  const [kind, setKind] = useState("feedback");
   const [status, setStatus] = useState("");
   const [category, setCategory] = useState("");
   const [rating, setRating] = useState("");
@@ -141,7 +161,7 @@ export default function AppFeedbackPage() {
   const load = async (p = page) => {
     setIsLoading(true);
     try {
-      const params = { page: p, limit: 20 };
+      const params = { page: p, limit: 20, kind };
       if (status) params.status = status;
       if (category) params.category = category;
       if (rating) params.rating = rating;
@@ -168,7 +188,7 @@ export default function AppFeedbackPage() {
     }, search ? 300 : 0);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status, category, rating, search]);
+  }, [kind, status, category, rating, search]);
 
   useEffect(() => {
     load(page);
@@ -209,7 +229,78 @@ export default function AppFeedbackPage() {
         </button>
       </div>
 
+      {/* Feedback vs install problems */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-gray-200">
+        {[
+          { id: "feedback", label: "Feedback", count: stats?.newCount },
+          { id: "download_issue", label: "Install problems", count: stats?.downloadIssues?.newCount },
+        ].map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => {
+              setKind(t.id);
+              setCategory("");
+              setRating("");
+            }}
+            className={`-mb-px inline-flex items-center gap-2 border-b-2 px-1 pb-3 mr-5 text-sm font-semibold cursor-pointer ${
+              kind === t.id ? "border-[#F97316] text-ink" : "border-transparent text-muted hover:text-ink"
+            }`}
+          >
+            {t.label}
+            {t.count > 0 && <span className="rounded-full bg-[#F97316] px-2 py-0.5 text-[11px] text-white">{t.count} new</span>}
+          </button>
+        ))}
+      </div>
+
+      {kind === "download_issue" && (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <div className="bg-white border border-gray-200 rounded-2xl p-5">
+            <p className="text-xs font-semibold uppercase tracking-wider text-muted">Install problems</p>
+            <p className="mt-1 text-3xl font-semibold text-ink tabular-nums">{stats?.downloadIssues?.total ?? "—"}</p>
+            <p className="text-xs text-muted">
+              {stats?.downloadIssues?.newCount ?? 0} new · {stats?.downloadIssues?.resolved ?? 0} resolved
+            </p>
+            <button
+              type="button"
+              onClick={async () => {
+                const res = await appFeedbackApi.list({ kind: "download_issue", status: "New", limit: 100 });
+                const emails = [...new Set((res.data.data || []).map((r) => r.playEmail).filter(Boolean))];
+                if (!emails.length) return toast.success("No new requests with a Play account.");
+                await navigator.clipboard?.writeText(emails.join(","));
+                toast.success(`Copied ${emails.length} Play account emails. Paste them into the Play Console tester list.`);
+              }}
+              className="mt-4 inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-gray-900 rounded-xl cursor-pointer"
+            >
+              <Copy size={13} /> Copy new Play emails
+            </button>
+          </div>
+          <div className="lg:col-span-2 bg-white border border-gray-200 rounded-2xl p-5">
+            <p className="text-sm font-semibold text-ink mb-3">What goes wrong</p>
+            {stats?.downloadIssues?.byIssue?.length ? (
+              <ul className="space-y-2">
+                {stats.downloadIssues.byIssue.map((r) => (
+                  <li key={r.issueType} className="flex items-center gap-3 text-sm">
+                    <span className="w-64 truncate">{r.issueType}</span>
+                    <span className="flex-1 h-2 rounded-full bg-gray-100 overflow-hidden">
+                      <span
+                        className="block h-full bg-[#F97316] rounded-full"
+                        style={{ width: `${(r.count / Math.max(...stats.downloadIssues.byIssue.map((x) => x.count))) * 100}%` }}
+                      />
+                    </span>
+                    <span className="w-8 text-right tabular-nums text-muted">{r.count}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-muted">No install problems reported. 🎉</p>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Summary */}
+      {kind === "feedback" && (
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <div className="bg-white border border-gray-200 rounded-2xl p-5 flex items-center gap-5">
           <div className="text-center">
@@ -274,6 +365,8 @@ export default function AppFeedbackPage() {
         </div>
       </div>
 
+      )}
+
       {/* Filters */}
       <div className="flex flex-col md:flex-row gap-3 md:items-center justify-between">
         <div className="relative w-full md:max-w-sm">
@@ -298,7 +391,7 @@ export default function AppFeedbackPage() {
               {s || "All"}
             </button>
           ))}
-          <select
+          {kind === "feedback" && <select
             value={category}
             onChange={(e) => setCategory(e.target.value)}
             className="text-xs font-semibold bg-white border border-gray-200 rounded-xl px-3 py-1.5 outline-none"
@@ -307,7 +400,7 @@ export default function AppFeedbackPage() {
             {CATEGORIES.map((c) => (
               <option key={c} value={c}>{c}</option>
             ))}
-          </select>
+          </select>}
           {(category || rating) && (
             <button type="button" onClick={() => { setCategory(""); setRating(""); }} className="text-xs font-semibold text-[#EA6A0A] cursor-pointer">
               Clear filters
@@ -333,7 +426,7 @@ export default function AppFeedbackPage() {
         </div>
       ) : (
         <div className="bg-white border border-gray-200 rounded-2xl p-10 text-center text-sm text-muted">
-          No feedback matches. Share <span className="font-mono text-ink">{PUBLIC_URL}</span> with your testers.
+          {kind === "download_issue" ? "No install problems match." : "No feedback matches."} Share <span className="font-mono text-ink">{PUBLIC_URL}</span> with your testers.
         </div>
       )}
 
