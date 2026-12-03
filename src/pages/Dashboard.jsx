@@ -23,6 +23,7 @@ import Seo from "../components/common/Seo.jsx";
 import PageHeader from "../components/common/PageHeader.jsx";
 import Loader from "../components/common/Loader.jsx";
 import Badge from "../components/common/Badge.jsx";
+import RefundAnalytics from "./RefundAnalytics.jsx";
 
 const STATUS_TONE = {
   "Payment Verification Pending": "accent",
@@ -33,6 +34,7 @@ const STATUS_TONE = {
   "Out For Delivery": "verify",
   Delivered: "verify",
   Cancelled: "danger",
+  Refunded: "neutral",
 };
 
 // Enhanced Framer Motion Animations
@@ -95,7 +97,7 @@ export default function Dashboard() {
       label: "Total Revenue (Verified)",
       value: formatCurrency(data.totalRevenue),
       icon: Banknote,
-      subtitle: "Verified payments",
+      subtitle: Number(data.totalRefunded) > 0 ? `Net ${formatCurrency(data.netRevenue)} after refunds` : "Verified payments",
     },
     {
       label: "Total Orders",
@@ -382,6 +384,10 @@ export default function Dashboard() {
           </div>
         </motion.div>
       </div>
+
+      <motion.div variants={sectionVariants}>
+        <RefundAnalytics />
+      </motion.div>
     </motion.div>
   );
 }

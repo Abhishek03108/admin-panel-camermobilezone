@@ -23,6 +23,7 @@ import {
   Truck as CourierIcon,
   ArrowRight,
   Send,
+  RotateCcw,
 } from "lucide-react";
 import { ordersApi } from "../../api/orders.api.js";
 import { paymentsApi } from "../../api/payments.api.js";
@@ -30,7 +31,7 @@ import { deliveriesApi } from "../../api/deliveries.api.js";
 import { getErrorMessage } from "../../api/axiosClient.js";
 import { useToast } from "../../context/ToastContext.jsx";
 import { formatDateTime } from "../../utils/formatters.js";
-import { NEXT_ORDER_STATUSES } from "../../utils/constants.js";
+import { NEXT_ORDER_STATUSES, REFUND_REASONS, REFUND_METHODS } from "../../utils/constants.js";
 import Seo from "../../components/common/Seo.jsx";
 import Loader from "../../components/common/Loader.jsx";
 import Badge from "../../components/common/Badge.jsx";
@@ -46,7 +47,10 @@ const STATUS_TONE = {
   "Out For Delivery": "verify",
   Delivered: "verify",
   Cancelled: "danger",
+  Refunded: "neutral",
 };
+
+const npr = (n) => `NPR ${Number(n || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 
 const PAYMENT_TONE = {
   Pending: "accent",
@@ -101,6 +105,7 @@ export default function OrderDetailPage() {
   const [statusModal, setStatusModal] = useState(false);
   const [rejectModal, setRejectModal] = useState(null);
   const [deliveryModal, setDeliveryModal] = useState(false);
+  const [refundModal, setRefundModal] = useState(false);
   const [processingPayment, setProcessingPayment] = useState(false);
   const toast = useToast();
 
@@ -184,7 +189,15 @@ export default function OrderDetailPage() {
           >
             <Download size={14} /> Download Invoice
           </a>
-          {order.status !== "Cancelled" && order.status !== "Delivered" && (
+          {order.paymentStatus === "Verified" && order.status !== "Refunded" && (
+            <button
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-red-700 bg-white border border-red-200 hover:bg-red-50 rounded-xl transition-all shadow-xs cursor-pointer"
+              onClick={() => setRefundModal(true)}
+            >
+              <RotateCcw size={14} /> Issue Refund
+            </button>
+          )}
+          {!["Cancelled", "Delivered", "Refunded"].includes(order.status) && (
             <button
               className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#F97316] hover:bg-[#EA6A0A] rounded-xl transition-all shadow-xs cursor-pointer"
               onClick={() => setStatusModal(true)}
@@ -199,6 +212,40 @@ export default function OrderDetailPage() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Left Column */}
         <div className="lg:col-span-2 space-y-6">
+          {order.status === "Refunded" && (
+            <motion.div variants={cardVariants} className="bg-white border-2 border-gray-900 rounded-2xl p-5 shadow-xs">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <span className="w-10 h-10 rounded-xl bg-gray-900 text-white flex items-center justify-center">
+                    <RotateCcw size={18} />
+                  </span>
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-wider text-muted">Refunded</p>
+                    <p className="text-xl font-semibold text-ink">{npr(order.refundAmount)}</p>
+                  </div>
+                </div>
+                <Badge tone={Number(order.refundAmount) >= Number(order.totalAmount) - 0.01 ? "neutral" : "accent"}>
+                  {Number(order.refundAmount) >= Number(order.totalAmount) - 0.01 ? "Full refund" : `Partial · of ${npr(order.totalAmount)}`}
+                </Badge>
+              </div>
+              <dl className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2.5 text-sm">
+                {[
+                  ["Reason", order.refundReason],
+                  ["Refunded via", order.refundMethod],
+                  ["Reference", order.refundReference],
+                  ["Refunded on", order.refundedAt && formatDateTime(order.refundedAt)],
+                ]
+                  .filter(([, v]) => v)
+                  .map(([k, v]) => (
+                    <div key={k}>
+                      <dt className="text-xs text-muted">{k}</dt>
+                      <dd className="font-semibold text-ink break-words">{v}</dd>
+                    </div>
+                  ))}
+              </dl>
+              {order.refundNote && <p className="mt-3 text-sm text-muted bg-gray-50 rounded-xl p-3">{order.refundNote}</p>}
+            </motion.div>
+          )}
           {/* Purchased Items Card */}
           <motion.div variants={cardVariants} className="bg-white border border-gray-200 rounded-2xl p-5 shadow-xs">
             <h3 className="text-sm font-semibold text-gray-900 font-heading mb-4 flex items-center gap-2 pb-3 border-b border-gray-100">
@@ -448,6 +495,16 @@ export default function OrderDetailPage() {
           />
         )}
 
+        {refundModal && (
+          <RefundModal
+            order={order}
+            onClose={() => setRefundModal(false)}
+            onDone={(updated) => {
+              setRefundModal(false);
+              if (updated) setOrder(updated);
+            }}
+          />
+        )}
         {deliveryModal && (
           <DeliveryEditModal
             order={order}
@@ -727,6 +784,165 @@ function DeliveryEditModal({ order, onClose, onDone }) {
             className="w-full text-xs font-medium text-gray-900 bg-white border border-gray-200 rounded-xl p-2.5 focus:border-[#F97316] focus:ring-2 focus:ring-orange-100 transition-all outline-none"
           />
         </Field>
+      </div>
+    </Modal>
+  );
+}
+
+
+function RefundModal({ order, onClose, onDone }) {
+  const total = Number(order.totalAmount) || 0;
+  const [amount, setAmount] = useState(String(total));
+  const [reason, setReason] = useState("");
+  const [method, setMethod] = useState("");
+  const [reference, setReference] = useState("");
+  const [note, setNote] = useState("");
+  const [restock, setRestock] = useState(order.status !== "Cancelled");
+  const [notifyCustomer, setNotifyCustomer] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
+  const toast = useToast();
+
+  const value = Number(amount);
+  const amountError = !(value > 0) ? "Enter an amount above 0." : value > total + 0.001 ? `Can't be more than ${npr(total)}.` : "";
+  const placedDays = Math.floor((Date.now() - new Date(order.createdAt).getTime()) / 86400000);
+  const notShipped = ["Payment Verified", "Order Confirmed", "Packed"].includes(order.status);
+
+  // Pre-select the 7-day promise reason when it applies.
+  useEffect(() => {
+    if (notShipped && placedDays >= 7) setReason("Not shipped within 7 days");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const handleSubmit = async () => {
+    if (amountError) return toast.error(amountError);
+    if (!reason) return toast.error("Choose why the order is being refunded.");
+    if (!method) return toast.error("Choose how the money was sent back.");
+    setIsSaving(true);
+    try {
+      const res = await ordersApi.refund(order.id, {
+        amount: value,
+        reason,
+        method,
+        reference: reference.trim() || undefined,
+        note: note.trim() || undefined,
+        restock,
+        notifyCustomer,
+      });
+      toast.success("Refund recorded. The order is now Refunded.");
+      onDone(res.data.data);
+    } catch (err) {
+      toast.error(getErrorMessage(err));
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const inputCls =
+    "w-full text-sm font-medium text-gray-900 bg-white border border-gray-200 rounded-xl p-2.5 focus:border-[#F97316] focus:ring-2 focus:ring-orange-100 transition-all outline-none";
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`Issue Refund · ${order.publicId}`}
+      footer={
+        <div className="flex items-center justify-end gap-2.5 w-full pt-2">
+          <button
+            className="px-4 py-2.5 text-xs font-semibold text-gray-600 bg-gray-100 hover:bg-gray-200 rounded-xl transition-all cursor-pointer"
+            onClick={onClose}
+          >
+            Cancel
+          </button>
+          <button
+            className="inline-flex items-center gap-1.5 px-5 py-2.5 text-xs font-semibold text-white bg-gray-900 hover:bg-black rounded-xl transition-all shadow-xs disabled:opacity-50 cursor-pointer"
+            onClick={handleSubmit}
+            disabled={isSaving || !!amountError}
+          >
+            <RotateCcw size={13} />
+            {isSaving ? "Recording..." : `Refund ${amountError ? "" : npr(value)}`}
+          </button>
+        </div>
+      }
+    >
+      <div className="space-y-4 pt-1">
+        {notShipped && placedDays >= 7 && (
+          <div className="flex items-start gap-2.5 text-xs font-medium text-orange-800 bg-orange-50 rounded-2xl p-3.5 border border-orange-200">
+            <AlertTriangle size={17} className="shrink-0 mt-0.5 text-orange-500" />
+            <p className="leading-relaxed">
+              Placed {placedDays} days ago and not shipped yet. Our <strong>7-Day Dispatch Promise</strong> applies, so a full refund is due.
+            </p>
+          </div>
+        )}
+
+        <Field label="Refund amount (NPR)" required>
+          <Input type="number" min="0" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} className={inputCls} />
+          <div className="mt-1.5 flex items-center justify-between text-xs">
+            <span className={amountError ? "text-red-600 font-medium" : "text-muted"}>
+              {amountError || (value < total - 0.001 ? `Partial refund of ${npr(total)} paid` : "Full refund")}
+            </span>
+            {value !== total && (
+              <button type="button" className="font-semibold text-[#EA6A0A] cursor-pointer" onClick={() => setAmount(String(total))}>
+                Refund full {npr(total)}
+              </button>
+            )}
+          </div>
+        </Field>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <Field label="Reason" required>
+            <Select value={reason} onChange={(e) => setReason(e.target.value)} className={inputCls}>
+              <option value="">Choose a reason</option>
+              {REFUND_REASONS.map((r) => (
+                <option key={r} value={r}>{r}</option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Refunded via" required>
+            <Select value={method} onChange={(e) => setMethod(e.target.value)} className={inputCls}>
+              <option value="">Choose a method</option>
+              {REFUND_METHODS.map((m) => (
+                <option key={m} value={m}>{m}</option>
+              ))}
+            </Select>
+          </Field>
+        </div>
+
+        <Field label="Transaction ID / reference (optional)">
+          <Input value={reference} maxLength={120} onChange={(e) => setReference(e.target.value)} placeholder="e.g. eSewa transaction ID" className={inputCls} />
+        </Field>
+
+        <Field label="Internal note (optional)">
+          <Textarea
+            value={note}
+            maxLength={500}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder="Anything the team should know about this refund..."
+            className={`${inputCls} min-h-[80px] resize-y`}
+          />
+        </Field>
+
+        <div className="space-y-2.5 rounded-2xl bg-gray-50 border border-gray-100 p-3.5">
+          {order.status !== "Cancelled" && (
+            <label className="flex items-start gap-2.5 text-sm cursor-pointer">
+              <input type="checkbox" className="mt-0.5 accent-[#F97316]" checked={restock} onChange={(e) => setRestock(e.target.checked)} />
+              <span>
+                <span className="font-semibold text-ink">Add items back to stock</span>
+                <span className="block text-xs text-muted">
+                  {order.status === "Delivered" ? "Tick only if the device has been returned to you." : "The device never left, so it can be sold again."}
+                </span>
+              </span>
+            </label>
+          )}
+          <label className="flex items-start gap-2.5 text-sm cursor-pointer">
+            <input type="checkbox" className="mt-0.5 accent-[#F97316]" checked={notifyCustomer} onChange={(e) => setNotifyCustomer(e.target.checked)} />
+            <span>
+              <span className="font-semibold text-ink">Tell the customer</span>
+              <span className="block text-xs text-muted">Sends a refund email with the amount and reference, plus an app notification.</span>
+            </span>
+          </label>
+        </div>
+
+        <p className="text-xs text-muted">The order will be marked <strong>Refunded</strong>. This can't be undone.</p>
       </div>
     </Modal>
   );
