@@ -192,12 +192,13 @@ export default function OrderDetailPage() {
           {order.paymentStatus === "Verified" && order.status !== "Refunded" && (
             <button
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-red-700 bg-white border border-red-200 hover:bg-red-50 rounded-xl transition-all shadow-xs cursor-pointer"
-              onClick={() => setRefundModal(true)}
+              onClick={() => setRefundModal("refund")}
             >
               <RotateCcw size={14} /> Issue Refund
             </button>
           )}
-          {!["Cancelled", "Delivered", "Refunded"].includes(order.status) && (
+          {order.status !== "Refunded" &&
+            (!["Cancelled", "Delivered"].includes(order.status) || order.paymentStatus === "Verified") && (
             <button
               className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#F97316] hover:bg-[#EA6A0A] rounded-xl transition-all shadow-xs cursor-pointer"
               onClick={() => setStatusModal(true)}
@@ -480,6 +481,10 @@ export default function OrderDetailPage() {
           <StatusUpdateModal
             order={order}
             onClose={() => setStatusModal(false)}
+            onPickRefund={(kind) => {
+              setStatusModal(false);
+              setRefundModal(kind);
+            }}
             onDone={() => {
               setStatusModal(false);
               load();
@@ -498,6 +503,7 @@ export default function OrderDetailPage() {
         {refundModal && (
           <RefundModal
             order={order}
+            returned={refundModal === "return"}
             onClose={() => setRefundModal(false)}
             onDone={(updated) => {
               setRefundModal(false);
@@ -520,17 +526,27 @@ export default function OrderDetailPage() {
   );
 }
 
-function StatusUpdateModal({ order, onClose, onDone }) {
+const REFUND_OPTION = "__refund";
+const RETURN_OPTION = "__return";
+
+function StatusUpdateModal({ order, onClose, onDone, onPickRefund }) {
+  const canRefund = order.paymentStatus === "Verified";
+  const fulfilmentOptions = ["Cancelled", "Delivered"].includes(order.status) ? [] : NEXT_ORDER_STATUSES;
   const [status, setStatus] = useState("");
   const [note, setNote] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const toast = useToast();
 
-  const needsVerifiedPayment = status && status !== "Cancelled" && order.paymentStatus !== "Verified";
+  const needsVerifiedPayment =
+    status && ![REFUND_OPTION, RETURN_OPTION, "Cancelled"].includes(status) && order.paymentStatus !== "Verified";
 
   const handleSubmit = async () => {
     if (!status) {
       toast.error("Please select a status.");
+      return;
+    }
+    if (status === REFUND_OPTION || status === RETURN_OPTION) {
+      onPickRefund(status === RETURN_OPTION ? "return" : "refund");
       return;
     }
     setIsSaving(true);
@@ -564,7 +580,11 @@ function StatusUpdateModal({ order, onClose, onDone }) {
             disabled={isSaving}
           >
             <Send size={13} />
-            {isSaving ? "Updating..." : "Confirm Status Update"}
+            {isSaving
+              ? "Updating..."
+              : status === REFUND_OPTION || status === RETURN_OPTION
+                ? "Next: refund details"
+                : "Confirm Status Update"}
           </button>
         </div>
       }
@@ -581,7 +601,9 @@ function StatusUpdateModal({ order, onClose, onDone }) {
           </div>
           <div className="space-y-0.5 text-right">
             <span className="text-sm text-gray-400 font-medium">Next Step</span>
-            <p className="text-[#F97316] font-semibold">{status || "Select below"}</p>
+            <p className="text-[#F97316] font-semibold">
+              {status === REFUND_OPTION ? "Refunded" : status === RETURN_OPTION ? "Returned & Refunded" : status || "Select below"}
+            </p>
           </div>
         </div>
 
@@ -594,11 +616,23 @@ function StatusUpdateModal({ order, onClose, onDone }) {
             <option value="" className="text-gray-500 bg-white">
               Select Next Fulfillment Stage
             </option>
-            {NEXT_ORDER_STATUSES.map((s) => (
-              <option key={s} value={s} className="text-gray-900 bg-white">
-                {s}
-              </option>
-            ))}
+            {fulfilmentOptions.length > 0 && (
+              <optgroup label="Fulfilment">
+                {fulfilmentOptions.map((s) => (
+                  <option key={s} value={s} className="text-gray-900 bg-white">
+                    {s}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            {canRefund && (
+              <optgroup label="Refund">
+                {["Delivered", "Out For Delivery", "Shipped"].includes(order.status) && (
+                  <option value={RETURN_OPTION}>Returned &amp; Refunded</option>
+                )}
+                <option value={REFUND_OPTION}>Refunded (refund completed)</option>
+              </optgroup>
+            )}
           </Select>
         </Field>
 
@@ -790,7 +824,7 @@ function DeliveryEditModal({ order, onClose, onDone }) {
 }
 
 
-function RefundModal({ order, onClose, onDone }) {
+function RefundModal({ order, returned = false, onClose, onDone }) {
   const total = Number(order.totalAmount) || 0;
   const [amount, setAmount] = useState(String(total));
   const [reason, setReason] = useState("");
@@ -824,7 +858,7 @@ function RefundModal({ order, onClose, onDone }) {
         reason,
         method,
         reference: reference.trim() || undefined,
-        note: note.trim() || undefined,
+        note: [returned ? "Item returned by the customer." : "", note.trim()].filter(Boolean).join(" ") || undefined,
         restock,
         notifyCustomer,
       });
@@ -844,7 +878,7 @@ function RefundModal({ order, onClose, onDone }) {
     <Modal
       open
       onClose={onClose}
-      title={`Issue Refund · ${order.publicId}`}
+      title={`${returned ? "Returned & Refunded" : "Issue Refund"} · ${order.publicId}`}
       footer={
         <div className="flex items-center justify-end gap-2.5 w-full pt-2">
           <button
@@ -928,7 +962,11 @@ function RefundModal({ order, onClose, onDone }) {
               <span>
                 <span className="font-semibold text-ink">Add items back to stock</span>
                 <span className="block text-xs text-muted">
-                  {order.status === "Delivered" ? "Tick only if the device has been returned to you." : "The device never left, so it can be sold again."}
+                  {returned
+                    ? "The device is back with you, so it can be sold again."
+                    : ["Delivered", "Shipped", "Out For Delivery"].includes(order.status)
+                      ? "Tick only if the device has come back to you."
+                      : "The device never left, so it can be sold again."}
                 </span>
               </span>
             </label>
