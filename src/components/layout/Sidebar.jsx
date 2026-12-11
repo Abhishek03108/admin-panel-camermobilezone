@@ -25,6 +25,7 @@ import {
   UserX,
   UserMinus,
   Smartphone,
+  NotebookPen,
   X,
   Power,
 } from "lucide-react";
@@ -79,7 +80,10 @@ const NAV_SECTIONS = [
   },
   {
     title: "Account",
-    items: [{ to: "/settings", label: "Settings", icon: Settings }],
+    items: [
+      { to: "/notes", label: "My Notes", icon: NotebookPen },
+      { to: "/settings", label: "Settings", icon: Settings },
+    ],
   },
 ];
 

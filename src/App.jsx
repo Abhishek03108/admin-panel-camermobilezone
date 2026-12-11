@@ -34,6 +34,7 @@ import SendEmailPage from "./pages/emails/SendEmailPage.jsx";
 import DeveloperMessagesPage from "./pages/developer/DeveloperMessagesPage.jsx";
 import InformAllPage from "./pages/announcements/InformAllPage.jsx";
 import SettingsPage from "./pages/settings/SettingsPage.jsx";
+import MyNotesPage from "./pages/notes/MyNotesPage.jsx";
 import NotificationsPage from "./pages/notifications/NotificationsPage.jsx";
 import AppControlPage from "./pages/appControl/AppControlPage.jsx";
 import TicketsPage from "./pages/tickets/TicketsPage.jsx";
@@ -98,6 +99,7 @@ export default function App() {
         <Route path="tickets" element={<TicketsPage />} />
 
         <Route path="settings" element={<SettingsPage />} />
+        <Route path="notes" element={<MyNotesPage />} />
 
         
       </Route>
