@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { motion } from "framer-motion";
 import {
@@ -13,9 +13,10 @@ import {
   AlertCircle,
 } from "lucide-react";
 import { productsApi } from "../../api/products.api.js";
+import { categoriesApi } from "../../api/taxonomy.api.js";
 import { getErrorMessage } from "../../api/axiosClient.js";
 import { useToast } from "../../context/ToastContext.jsx";
-import { formatCurrency } from "../../utils/formatters.js";
+import { formatCurrency, formatDateTime, timeAgo } from "../../utils/formatters.js";
 import Seo from "../../components/common/Seo.jsx";
 import PageHeader from "../../components/common/PageHeader.jsx";
 import DataTable from "../../components/common/DataTable.jsx";
@@ -47,36 +48,70 @@ export default function ProductsListPage() {
   const [meta, setMeta] = useState(null);
   const [searchParams, setSearchParams] = useSearchParams();
   const page = Math.max(1, Number(searchParams.get("page")) || 1);
-  const setPage = (p) => setSearchParams(p > 1 ? { page: String(p) } : {});
+  const category = searchParams.get("category") || "";
+  const subCategory = searchParams.get("sub") || "";
+  const query = searchParams.get("q") || "";
+  // Filters live in the URL, so they survive opening a product and coming back.
+  const setParams = (changes, options) =>
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      Object.entries(changes).forEach(([k, v]) => (v ? next.set(k, String(v)) : next.delete(k)));
+      return next;
+    }, options);
+  const setPage = (p) => setParams({ page: p > 1 ? p : "" });
   const location = useLocation();
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(query);
+  const [categories, setCategories] = useState([]);
+  const requestRef = useRef(0);
   const [isLoading, setIsLoading] = useState(true);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const toast = useToast();
 
   const load = async (p = page) => {
+    const request = ++requestRef.current; // a slower, older reply must not replace a newer one
     setIsLoading(true);
     try {
-      const res = await productsApi.list({ page: p, limit: 15 });
+      const params = { page: p, limit: 15 };
+      if (category) params.category = category;
+      if (subCategory) params.subCategory = subCategory;
+      if (query) params.search = query;
+      const res = await productsApi.list(params);
+      if (request !== requestRef.current) return;
       setProducts(res.data.data);
       setMeta(res.data.meta);
     } catch (err) {
-      toast.error(getErrorMessage(err));
+      if (request === requestRef.current) toast.error(getErrorMessage(err));
     } finally {
-      setIsLoading(false);
+      if (request === requestRef.current) setIsLoading(false);
     }
   };
 
   useEffect(() => {
     load(page);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page]);
+  }, [page, category, subCategory, query]);
 
-  const filtered = search
-    ? products.filter((p) =>
-        p.name.toLowerCase().includes(search.toLowerCase())
-      )
-    : products;
+  useEffect(() => {
+    categoriesApi
+      .list()
+      .then((res) => setCategories(res.data.data || []))
+      .catch((err) => toast.error(getErrorMessage(err)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Searches the whole catalog shortly after typing stops.
+  useEffect(() => {
+    if (search.trim() === query) return undefined;
+    const t = setTimeout(() => setParams({ q: search.trim(), page: "" }, { replace: true }), 350);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search]);
+
+  const subCategories = categories.find((c) => c.id === category)?.subCategories || [];
+  const pill = (active) =>
+    `px-3.5 py-1.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer whitespace-nowrap ${
+      active ? "bg-gray-900 text-white border-gray-900" : "bg-white text-gray-600 border-gray-200 hover:text-gray-900 hover:border-gray-300"
+    }`;
 
   return (
     <motion.div
@@ -123,17 +158,57 @@ export default function ProductsListPage() {
 
           {meta && (
             <span className="text-xs font-semibold text-gray-400 bg-white px-3 py-1.5 rounded-full border border-gray-100">
-              Showing {filtered.length} of {meta.totalItems || products.length} Items
+              Showing {products.length} of {meta.totalItems ?? products.length} Items
             </span>
+          )}
+        </div>
+
+        {/* Category filters */}
+        <div className="px-4 py-3 border-b border-gray-100 space-y-2.5">
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={pill(!category)} onClick={() => setParams({ category: "", sub: "", page: "" })}>
+              All
+            </button>
+            {categories.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                className={pill(category === c.id)}
+                onClick={() => setParams({ category: c.id, sub: "", page: "" })}
+              >
+                {c.name}
+              </button>
+            ))}
+          </div>
+          {subCategories.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-xs text-gray-400 mr-1">Sub-category:</span>
+              {[{ id: "", name: "All" }, ...subCategories].map((sc) => (
+                <button
+                  key={sc.id || "all"}
+                  type="button"
+                  onClick={() => setParams({ sub: sc.id, page: "" })}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold border cursor-pointer ${
+                    subCategory === sc.id
+                      ? "bg-orange-50 text-[#EA6A0A] border-[#F97316]/40"
+                      : "bg-white text-gray-500 border-gray-200 hover:text-gray-900"
+                  }`}
+                >
+                  {sc.name}
+                </button>
+              ))}
+            </div>
           )}
         </div>
 
         {/* Data Table */}
         <DataTable
           isLoading={isLoading}
-          rows={filtered}
+          rows={products}
           emptyTitle="No products found"
-          emptyDescription="Add your first product to start populating the store catalog."
+          emptyDescription={
+            category || query ? "Nothing matches this category or search." : "Add your first product to start populating the store catalog."
+          }
           columns={[
             {
               key: "product",
@@ -175,6 +250,16 @@ export default function ProductsListPage() {
                       <span className="text-gray-400"> / {p.subCategory.name}</span>
                     )}
                   </span>
+                </div>
+              ),
+            },
+            {
+              key: "listed",
+              header: "Listed On",
+              render: (p) => (
+                <div className="whitespace-nowrap">
+                  <p className="text-xs font-semibold text-gray-900">{formatDateTime(p.createdAt)}</p>
+                  <p className="text-xs text-gray-400">{timeAgo(p.createdAt)}</p>
                 </div>
               ),
             },
